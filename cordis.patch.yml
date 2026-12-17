@@ -1,0 +1,8 @@
+# dsh-figma-arkui bundle patch.
+# Only the Host half is declared here. It registers the four figma-* skills,
+# the figma_* tools and the `figma-arkui` agent preset at runtime through the
+# Host `agentPresets` service (see index.mjs / lib/preset.js), so preset child
+# plugin names resolve against the running harness release.
+- insert:
+    - id: dsh-figma-arkui
+      name: 'dsh-figma-arkui'

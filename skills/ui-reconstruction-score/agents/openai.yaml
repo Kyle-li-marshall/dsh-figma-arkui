@@ -1,0 +1,4 @@
+interface:
+  display_name: "UI 还原度评分"
+  short_description: "对 UI 截图还原度进行评分，并报告关键布局问题。"
+  default_prompt: "对比设计截图与实现截图，然后返回还原度评分或最关键的一到两个可操作 UI 差异。"

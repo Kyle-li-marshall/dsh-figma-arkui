@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Figma → ArkUI",
+    "description": "Figma 设计稿转 ArkUI 工作流：抓取设计稿与 JSX、生成 ArkUI 壳工程、真机截图与还原度评测闭环，首次使用弹窗收集 Figma 令牌并存入本机凭据库。"
+  }
+}

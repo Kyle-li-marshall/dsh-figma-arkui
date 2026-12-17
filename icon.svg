@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Figma to ArkUI">
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="#161823"/>
+  <g fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="14" y="16" width="16" height="32" rx="4"/>
+    <path d="M38 20h12v10H38zM38 36h12v10H38z"/>
+  </g>
+  <g fill="#3B82F6">
+    <circle cx="38" cy="25" r="3"/>
+    <circle cx="38" cy="41" r="3"/>
+  </g>
+</svg>

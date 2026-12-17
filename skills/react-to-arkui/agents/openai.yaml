@@ -1,0 +1,4 @@
+interface:
+  display_name: "React 转 ArkUI"
+  short_description: "把 Figma 导出的静态 React/Tailwind DOM 翻译成响应式可交互 ArkUI 高阶组件代码"
+  default_prompt: "Use $react-to-arkui to translate a Figma-exported React/Tailwind mobile DOM into responsive and interactive high-order ArkUI/ArkTS code."

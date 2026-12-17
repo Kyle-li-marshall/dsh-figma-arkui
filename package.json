@@ -1,0 +1,50 @@
+{
+  "name": "dsh-figma-arkui",
+  "version": "0.1.0",
+  "description": "Figma 设计稿转 ArkUI：抓取设计稿与源码、生成 ArkUI 工程、真机截图与还原度评测闭环。含 figma-arkui 预设与 9 个工具。",
+  "type": "module",
+  "license": "MIT",
+  "author": "Kyle-li-marshall",
+  "homepage": "https://github.com/Kyle-li-marshall/dsh-figma-arkui#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Kyle-li-marshall/dsh-figma-arkui.git"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "figma",
+    "arkui",
+    "harmonyos"
+  ],
+  "engines": {
+    "dsh": ">=0.3.0-rc.2 <0.4.0-0"
+  },
+  "exports": {
+    ".": "./index.mjs",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.mjs",
+    "lib/*.js",
+    "scripts/*.mjs",
+    "python/**/*.py",
+    "skills/**/*",
+    "docs/*.md",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "assets/icon-180.png",
+    "README.md"
+  ],
+  "dsh": {
+    "catalog": {
+      "category": "skill",
+      "summary": "Figma 设计稿转 ArkUI：anchor-d2c-mcp 抓取设计稿/JSX/截图，devecocli 构建真机安装，CaptureAbility 采集截图与组件树，fidelity-eval 评分并按修复闭环迭代；首次使用弹窗收集 Figma 令牌并存入 DSH 凭据库。"
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

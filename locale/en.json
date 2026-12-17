@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Figma → ArkUI",
+    "description": "Figma-to-ArkUI workflow: fetch design and JSX, scaffold an ArkUI project, capture on a real device, and iterate against fidelity scores. Collects the Figma token on first use and stores it in the local DSH credential store."
+  }
+}
