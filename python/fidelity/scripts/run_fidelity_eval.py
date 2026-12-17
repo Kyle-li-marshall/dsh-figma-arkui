@@ -109,6 +109,57 @@ def _resolve_figma_inputs(args: argparse.Namespace, task_dir: Path) -> tuple[str
     return figma_screenshot, figma_layout_tree
 
 
+def _normalize_reference_screenshot(figma_screenshot: str, cleaned_tree_path: str,
+                                    output_dir: Path) -> tuple[str, dict]:
+    """把 Figma 参考截图缩放到布局树坐标系（仅尺寸归一化，不改变画幅比例）。
+
+    anchor-d2c 的 preview.png 往往是 @2x（如 780x1688），而 figma_meta.json 的
+    节点坐标是设计坐标系（390x844）。两者混用时 annotate_visual_role 计算出的
+    visual_coverage 会失真（容易把大多数节点误判为透明/非视觉节点）。
+    这里在评测前把截图等比缩到清洗后布局树根节点的 size。
+    """
+    info = {"input": figma_screenshot, "normalized": None}
+    try:
+        from PIL import Image
+
+        with open(cleaned_tree_path, "r", encoding="utf-8") as f:
+            cleaned = json.load(f)
+        size = cleaned.get("size") or {}
+        tree_w, tree_h = size.get("width"), size.get("height")
+        if not tree_w or not tree_h:
+            return figma_screenshot, info
+        tree_w, tree_h = int(round(float(tree_w))), int(round(float(tree_h)))
+        with Image.open(figma_screenshot) as im:
+            img_w, img_h = im.size
+        info.update({"imageSize": [img_w, img_h], "treeSize": [tree_w, tree_h]})
+        if tree_w <= 0 or tree_h <= 0:
+            return figma_screenshot, info
+        if img_w == tree_w and img_h == tree_h:
+            return figma_screenshot, info
+
+        ratio_x, ratio_y = img_w / tree_w, img_h / tree_h
+        if abs(ratio_x - ratio_y) > 0.02 * max(ratio_x, ratio_y):
+            info["warning"] = "参考截图与布局树宽高比不一致，跳过自动缩放"
+            print(f"[fidelity-eval] 警告: {info['warning']} "
+                  f"({img_w}x{img_h} vs {tree_w}x{tree_h})")
+            return figma_screenshot, info
+
+        out_path = output_dir / "figma_reference_normalized.png"
+        with Image.open(figma_screenshot) as im:
+            target_mode = "RGBA" if im.mode in ("P", "LA", "RGBA") else "RGB"
+            converted = im.convert(target_mode)
+            resampling = getattr(Image, "Resampling", Image).LANCZOS
+            converted.resize((tree_w, tree_h), resampling).save(out_path)
+        info.update({"normalized": str(out_path), "scale": round(ratio_x, 4)})
+        print(f"[fidelity-eval] Figma 参考截图 {img_w}x{img_h} 与布局树 "
+              f"{tree_w}x{tree_h} 不一致，已等比缩放 → {out_path}")
+        return str(out_path), info
+    except Exception as exc:  # 缩放失败不应阻断评测
+        info["warning"] = f"{type(exc).__name__}: {exc}"
+        print(f"[fidelity-eval] 警告: 参考截图归一化失败，沿用原图: {exc}")
+        return figma_screenshot, info
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", required=True, choices=["url", "manual"],
@@ -131,6 +182,7 @@ def main() -> int:
 
     # 解析 Figma 侧输入
     figma_screenshot, figma_layout_tree = _resolve_figma_inputs(args, task_dir)
+    figma_screenshot_source = figma_screenshot
 
     harmony_screenshot = args.harmony_screenshot
     harmony_tree = args.harmony_tree
@@ -177,12 +229,16 @@ def main() -> int:
     if reference_mode == REFERENCE_MODE_FIGMA:
         reference_json_path = clean_layout_tree(figma_layout_tree, save_dir=str(output_dir))
         print(f"[fidelity-eval] Figma 布局树清洗完成: {reference_json_path}")
+        # anchor-d2c preview 可能是 @2x，与布局树设计坐标不一致 → 先归一化
+        figma_screenshot, figma_reference_info = _normalize_reference_screenshot(
+            figma_screenshot, reference_json_path, output_dir)
     else:
         # React 模式：布局树已是 attributes/children 格式，直接复制到输出目录
         import shutil as _sh
         reference_json_path = str(output_dir / "figma_layout_cleaned.json")
         _sh.copy2(figma_layout_tree, reference_json_path)
         print(f"[fidelity-eval] React 布局树直接使用: {reference_json_path}")
+        figma_reference_info = {"input": figma_screenshot, "normalized": None}
 
     # 精简鸿蒙 Inspector JSON（$type/$attrs/$children → attributes/children）
     harmony_simplified_path = simplify_inspector(harmony_tree, str(output_dir / "harmony_simplified.json"))
@@ -224,6 +280,7 @@ def main() -> int:
         "scale_x": denoised.get("scale_x", 1.0),
         "scale_y": denoised.get("scale_y", 1.0),
         "aspect_err": denoised.get("aspect_err", 0.0),
+        "figmaReference": figma_reference_info,
         "align": {
             "dx": denoised.get("align_dx", 0.0),
             "dy": denoised.get("align_dy", 0.0),
@@ -274,6 +331,7 @@ def main() -> int:
         },
         "weights": denoised.get("weights", {}),
         "figma_screenshot": figma_screenshot,
+        "figma_screenshot_source": figma_screenshot_source,
         "harmony_screenshot": harmony_screenshot,
     }
 

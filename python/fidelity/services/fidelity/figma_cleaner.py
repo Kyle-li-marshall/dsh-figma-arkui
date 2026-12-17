@@ -180,6 +180,48 @@ def _clean_tree(raw: dict, root_bbox: dict | None = None) -> dict | None:
     return node
 
 
+def _extract_document(data: dict) -> dict:
+    """从多种 Figma 布局树格式里取出 document 节点。
+
+    支持：
+      - REST /nodes 接口: {"nodes": {"<id>": {"document": {...}}}}
+      - anchor-d2c figma_meta.json: {"fileKey": ..., "documents": [{"nodeId", "document": {...}}]}
+      - 直接传 document: {"id": ..., "type": "FRAME", "children": [...]}
+    """
+    if not isinstance(data, dict):
+        return data
+
+    # 单节点（直接是 document，或 {"document": {...}}）
+    if isinstance(data.get("document"), dict):
+        return data["document"]
+    if isinstance(data.get("children"), list) or data.get("type"):
+        return data
+
+    # anchor-d2c / figma_fetch 的 figma_meta.json：documents 数组
+    documents = data.get("documents")
+    if isinstance(documents, list):
+        entries = [d for d in documents if isinstance(d, dict) and isinstance(d.get("document"), dict)]
+        if entries:
+            wanted = data.get("nodeId") or data.get("node_id")
+            if wanted:
+                for entry in entries:
+                    if entry.get("nodeId") == wanted:
+                        return entry["document"]
+            return entries[0]["document"]
+
+    # REST /nodes 接口
+    nodes = data.get("nodes")
+    if isinstance(nodes, dict) and nodes:
+        first_key = next(iter(nodes))
+        entry = nodes[first_key]
+        if isinstance(entry, dict) and isinstance(entry.get("document"), dict):
+            return entry["document"]
+        if isinstance(entry, dict) and (entry.get("children") is not None or entry.get("type")):
+            return entry
+
+    return data
+
+
 def clean_layout_tree(layout_tree_path: str, save_dir: str = ".") -> str:
     """清洗 Figma 布局树 JSON 文件并保存。
 
@@ -193,13 +235,8 @@ def clean_layout_tree(layout_tree_path: str, save_dir: str = ".") -> str:
     with open(layout_tree_path, "r", encoding="utf-8") as f:
         data = json.load(f)
 
-    # 从 /nodes 接口返回的 JSON 中提取 document 节点
-    nodes = data.get("nodes", {})
-    first_key = next(iter(nodes), None)
-    if first_key:
-        document = nodes[first_key].get("document", {})
-    else:
-        document = data
+    # 兼容 REST /nodes、anchor-d2c figma_meta.json(documents[]) 等格式
+    document = _extract_document(data)
 
     # 提取根节点 absoluteBoundingBox，用于过滤区域外节点
     root_bbox = document.get("absoluteBoundingBox") or {}

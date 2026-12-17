@@ -476,6 +476,15 @@ async function main() {
 
   await pullCapture(config, hdc, remoteDirectory);
 
+  // 4. 采集结束后退出应用。CapturePage 是固定画幅的采集壳，若残留在前台，
+  // 用户看到的是“390 宽的小画布”而不是铺满屏幕的真实页面。
+  // （模板 CapturePage 已会在采集成功后 terminateSelf；这里再兜底 force-stop。）
+  run(hdc, ['-t', device, 'shell', 'aa', 'force-stop', BUNDLE_NAME], {
+    allowFailure: true,
+    quiet: true
+  });
+  process.stdout.write('采集完成，已退出应用；要查看真实页面请启动 EntryAbility。\n');
+
   if (cli.outputDir) {
     const outDir = resolve(cli.outputDir);
     mkdirSync(outDir, { recursive: true });

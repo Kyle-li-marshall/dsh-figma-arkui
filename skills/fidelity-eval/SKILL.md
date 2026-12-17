@@ -59,6 +59,14 @@ nodes/figma-baseline/outputs/figma_layout_tree.json
 | `figma`（默认） | Figma API 原始 JSON（/nodes 返回） | `figma_cleaner.clean_layout_tree()` 清洗为 position/size 扁平结构 |
 | `react` | attributes/children 格式（与鸿蒙一致） | 直接使用，无需清洗 |
 
+> **anchor-d2c 元数据与 2x 参考图（2026-12 已修）**：`figma` 模式的
+> `figma_meta.json` 也可能是 `{fileKey, documents:[{nodeId, document}]}`（anchor-d2c 下载格式），
+> `clean_layout_tree()` 已兼容 documents / document / nodes / 裸 document。参考截图若是 2x
+> （780×1688）而布局树是 1x（390×844），管线会自动用 Pillow/LANCZOS 归一化到
+> `<output-dir>/figma_reference_normalized.png`，并在 `metrics.figmaReference` /
+> `summary.figma_screenshot(_source)` 记录；调用方不需要再传 override。
+> 文本截断 `width_ratio` 现用绝对宽度 `w`（原先误用归一化宽度会恒 ×1/density 造成误报）。
+
 ## 工作流
 
 脚本内部执行以下 10 步：

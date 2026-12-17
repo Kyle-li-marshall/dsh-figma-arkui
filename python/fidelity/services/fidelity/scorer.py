@@ -245,7 +245,6 @@ def dim_text_style(leaf_pairs, scale_x, density, ref_alpha_first=False,
         {"score", "details", "fs_items", "fs_pass", "fc_items", "fc_pass",
          "fw_items", "fw_pass", "tr_items", "tr_pass"}
     """
-    _, _, kw, _ = eval_keys
     details = []
     fs_items = fs_pass = fc_items = fc_pass = 0
     fw_items = fw_pass = tr_items = tr_pass = 0
@@ -329,10 +328,14 @@ def dim_text_style(leaf_pairs, scale_x, density, ref_alpha_first=False,
                 }
 
         # ---- 截断风险（压缩比）----
+        # 注意：eval_keys 给出的 w 是归一化比例（nw/ow，0~1），不能用于压缩比：
+        # 比例相除后再除 density 会恒得 1/density（密度 2 的设备恒判高风险，
+        # 所有文本都被扣分）。这里必须用节点在各自坐标系中的绝对宽度 px：
+        # Figma 为设计 px，Harmony 为设备 px（除以 density 转 vp 后与 fp 比较）。
         f_fs = fn.get("fontSize")
         h_fs = hn.get("fontSize")
-        f_w = fn.get(kw)  # 用评测坐标的 w（修正模式用 nw，诊断/基准用 ow）
-        h_w = hn.get(kw)  # 用评测坐标的 w
+        f_w = fn.get("w")
+        h_w = hn.get("w")
         if f_fs and h_fs and f_w and h_w and f_w > 0 and h_fs > 0:
             width_ratio = (h_w * f_fs) / (f_w * h_fs * density)
             if width_ratio >= TRUNCATION_SAFE:

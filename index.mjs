@@ -21,9 +21,9 @@ const SKILLS = [
     name: 'figma-to-arkui',
     dir: 'figma-to-arkui',
     description:
-      '把 Figma 设计稿转成可构建、可在真机运行的 ArkUI/ArkTS 页面，并用截图+组件树还原度评测闭环迭代到达标。',
+      '把 Figma 设计稿转成可构建、可在真机运行的 ArkUI/ArkTS 页面，做一多适配（直屏/阔直屏/折叠屏/大屏），并用截图+组件树还原度评测闭环迭代到达标。',
     whenToUse:
-      '用户给出 Figma 链接/设计稿并要求生成鸿蒙 ArkUI 页面、复刻设计稿、或要求对已生成页面做真机截图与还原度评测修复时。',
+      '用户给出 Figma 链接/设计稿并要求生成鸿蒙 ArkUI 页面、复刻设计稿、做多宽度屏幕适配、或要求对已生成页面做真机截图与还原度评测修复时。',
   },
   {
     name: 'react-to-arkui',
@@ -646,6 +646,94 @@ async function figmaFetch(args, exec, ctx) {
   return result
 }
 
+const SHELL_IMMERSIVE_METHOD = [
+  '  private enableImmersiveLayout(windowStage: window.WindowStage): void {',
+  '    try {',
+  '      const mainWindow: window.Window = windowStage.getMainWindowSync();',
+  '      mainWindow.setWindowLayoutFullScreen(true).catch((error: Error) => {',
+  "        hilog.error(DOMAIN, TAG, 'setWindowLayoutFullScreen failed: %{public}s',",
+  '          JSON.stringify(error));',
+  '      });',
+  '      mainWindow.setWindowSystemBarEnable([]).catch((error: Error) => {',
+  "        hilog.error(DOMAIN, TAG, 'setWindowSystemBarEnable failed: %{public}s',",
+  '          JSON.stringify(error));',
+  '      });',
+  '    } catch (error) {',
+  "      hilog.error(DOMAIN, TAG, 'Failed to enable immersive layout: %{public}s',",
+  '        (error as Error).message);',
+  '    }',
+  '  }',
+  '',
+].join('\n')
+
+const SHELL_CAPTURE_CLOSE_METHOD = [
+  '  private leaveAfterCapture(context: common.Context): void {',
+  '    setTimeout(() => {',
+  '      const abilityContext: common.UIAbilityContext = context as common.UIAbilityContext;',
+  '      abilityContext.terminateSelf().catch((error: Error) => {',
+  "        hilog.error(DOMAIN, TAG, 'Failed to close capture ability: %{public}s',",
+  '          error.message);',
+  '      });',
+  '    }, 300);',
+  '  }',
+].join('\n')
+
+/**
+ * 给克隆出来的 Myapplication 模板打两个真机运行补丁（幂等，找不到锚点只给 warning 不抛错）：
+ *  - EntryAbility: 真实页面默认被系统栏挤出 → 注入沉浸式全屏布局；
+ *  - CapturePage: 采集结束后 CapturePage 仍留在前台（固定尺寸画布会被误当成成品页）→ terminateSelf。
+ */
+function applyShellPatches(projectDir) {
+  const result = {
+    entryAbilityImmersive: 'skipped',
+    captureAutoClose: 'skipped',
+    warnings: [],
+  }
+  const entryPath = join(projectDir, 'entry/src/main/ets/entryability/EntryAbility.ets')
+  if (existsSync(entryPath)) {
+    let src = readFileSync(entryPath, 'utf8')
+    if (src.includes('setWindowLayoutFullScreen')) {
+      result.entryAbilityImmersive = 'already'
+    } else {
+      const classMarker = 'export default class EntryAbility extends UIAbility {'
+      const createMarker = '  onWindowStageCreate(windowStage: window.WindowStage): void {'
+      if (src.includes(classMarker) && src.includes(createMarker)) {
+        src = src.replace(classMarker, `${classMarker}\n${SHELL_IMMERSIVE_METHOD}`)
+        src = src.replace(createMarker, `${createMarker}\n    this.enableImmersiveLayout(windowStage);`)
+        writeFileSync(entryPath, src, 'utf8')
+        result.entryAbilityImmersive = 'patched'
+      } else {
+        result.warnings.push('EntryAbility.ets 模板结构已变化：未注入沉浸式全屏，请按 figma-to-arkui 的一多适配文档手动处理')
+      }
+    }
+  } else {
+    result.warnings.push('EntryAbility.ets 不存在：跳过沉浸式全屏注入')
+  }
+
+  const capturePath = join(projectDir, 'entry/src/main/ets/pages/CapturePage.ets')
+  if (existsSync(capturePath)) {
+    let src = readFileSync(capturePath, 'utf8')
+    if (src.includes('leaveAfterCapture')) {
+      result.captureAutoClose = 'already'
+    } else {
+      const hookRe = /(hilog\.info\(DOMAIN, TAG, 'Capture completed:[^\n]*\n\s*result\.outputWidthPx, result\.outputHeightPx\);\n)/
+      const bodyMarker = '\n  aboutToAppear(): void {'
+      if (hookRe.test(src) && src.includes(bodyMarker)) {
+        src = src.replace(hookRe, '$1      this.leaveAfterCapture(context);\n')
+        src = src.replace(bodyMarker, `\n${SHELL_CAPTURE_CLOSE_METHOD}\n${bodyMarker}`)
+        writeFileSync(capturePath, src, 'utf8')
+        result.captureAutoClose = 'patched'
+      } else {
+        result.warnings.push('CapturePage.ets 模板结构已变化：未注入采集后自动退出，请在真实页面验证前先确认 CapturePage 已结束')
+      }
+    }
+  } else {
+    result.warnings.push('CapturePage.ets 不存在：跳过采集后自动退出注入')
+  }
+
+  return result
+}
+
 async function figmaScaffold(args, exec, ctx) {
   const taskId = safeTaskId(String(args?.task_id || ''))
   const { paths, task } = ensureTask(taskId, args, {}, exec, ctx)
@@ -661,6 +749,8 @@ async function figmaScaffold(args, exec, ctx) {
       throw new Error(`克隆 Myapplication 壳工程失败：${tail(clone.stderr || clone.stdout, 1500)}`)
     }
   }
+  // 一多 / 真机运行补丁：成功后每次 scaffold 都幂等检查，缺失时自动补上
+  const shellPatches = applyShellPatches(paths.project)
   const configPath = join(paths.project, 'entry/src/main/resources/rawfile/capture.config.json')
   if (!existsSync(configPath)) throw new Error(`壳工程缺少 capture.config.json：${configPath}`)
   const config = JSON.parse(readFileSync(configPath, 'utf8'))
@@ -670,6 +760,10 @@ async function figmaScaffold(args, exec, ctx) {
   config.density = Number(args?.density) > 0 ? Number(args.density) : 2
   if (typeof args?.background_color === 'string' && args.background_color.trim()) {
     config.backgroundColor = args.background_color.trim()
+  } else {
+    // 采集画布是运行壳，不是设计内容：默认透明，避免被视觉清洗器当成额外的
+    // visual_container（会让层级/结构分失真）。设计底色应由页面自己画出来。
+    config.backgroundColor = '#00000000'
   }
   config.settleTimeMs = Number.isInteger(config.settleTimeMs) ? config.settleTimeMs : 300
   config.output = config.output || 'output/capture.png'
@@ -680,9 +774,10 @@ async function figmaScaffold(args, exec, ctx) {
     projectPath: paths.project,
     captureConfigPath: configPath,
     captureConfig: config,
+    shellPatches,
     captureTargetPath: join(paths.project, 'entry/src/main/ets/capture/CaptureTarget.ets'),
     pagesDir: join(paths.project, 'entry/src/main/ets/pages'),
-    next: '阅读 figma-to-arkui 技能：先看 tailwind.jsx 与 preview.png，再把生成的 ArkUI 页面接入 CaptureTarget.ets，随后 figma_arkui_build。',
+    next: '阅读 figma-to-arkui 技能（含一多适配）：先看 tailwind.jsx 与 preview.png，再把生成的 ArkUI 页面接入 CaptureTarget.ets，随后 figma_arkui_build。页面用 100% 宽高铺满，并按宽度断点适配 360/440/600/840vp 等设备。',
   }
   writeJson(join(paths.root, 'scaffold.json'), result)
   ensureTask(taskId, args, {
@@ -786,6 +881,7 @@ async function figmaCapture(args, exec, ctx) {
     treeFixed: existsSync(treeFixedPath) ? treeFixedPath : null,
     ...summary,
     logPath: join(attemptDir, 'capture.log'),
+    hint: '采集结束后应用已自动退出（设备回桌面）。要验证真实页面（App 正常入口）请启动 EntryAbility；多宽度回归请改 rawfile/capture.config.json 的 viewport 后再 capture。',
   }
   writeJson(join(attemptDir, 'result.json'), result)
   copyFileSync(shotPath, join(paths.capture, 'current.png'))
@@ -1112,7 +1208,7 @@ export function apply(ctx) {
     ),
     tool(
       'figma_harmony_scaffold',
-      '准备 ArkUI 壳工程：克隆 Myapplication 模板到 <task>/harmony/Myapplication，并按 Figma 画板尺寸写入 capture.config.json（viewportWidthVp/HeightVp=画板宽高，density 默认 2）。可重复调用（已存在则复用并更新配置）。',
+      '准备 ArkUI 壳工程：克隆 Myapplication 模板到 <task>/harmony/Myapplication，并按 Figma 画板尺寸写入 capture.config.json（viewportWidthVp/HeightVp=画板宽高，density 默认 2，画布背景默认透明）。同时幂等注入真机运行补丁：EntryAbility 沉浸式全屏、CapturePage 采集后自动退出。可重复调用（已存在则复用并更新配置）。',
       {
         type: 'object',
         properties: {
@@ -1121,7 +1217,7 @@ export function apply(ctx) {
           density: { type: 'number', description: '采集窗口 UI density，默认 2' },
           width_vp: { type: 'number', description: '覆盖画布宽度 vp（默认取 Figma 画板宽度）' },
           height_vp: { type: 'number', description: '覆盖画布高度 vp（默认取 Figma 画板高度）' },
-          background_color: { type: 'string', description: '覆盖画布背景色（#RRGGBB）' },
+          background_color: { type: 'string', description: '覆盖采集画布底色（默认 #00000000 透明；设计底色应由页面自己绘制）' },
         },
         required: ['task_id'],
         additionalProperties: false,
